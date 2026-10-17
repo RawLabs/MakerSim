@@ -272,11 +272,32 @@ Local checks exercise the exact minimal hosted module bundle, including the new
 old files and remove newly introduced modules when either guest check fails.
 The full cavity, analytical cantilever and 786,432-facet Standard/Fine guest
 regression passed under a 1,536 MiB address-space ceiling: 14.78 seconds and
-787 MiB peak resident memory on the development host. This is preflight
-evidence, not a claim that the running VM has been updated.
+787 MiB peak resident memory on the development host. These are local preflight
+measurements; public deployment verification is recorded below.
 
 With the actual 158,402-facet hanger and identical diagnostic contacts, parsing,
 meshing and solving took 4.41 seconds / 183 MiB at Standard and 4.68 seconds /
 293 MiB at Fine. Fine changed displacement by 9.83% and peak surface stress by
 47.86%; its sampled contact area and printed volume also changed. Those two
 levels do not establish convergence or physical accuracy.
+
+### Verified solver 0.3.0 deployment, 2026-10-17
+
+The paired update of commit `4e952be` passed guest regression and isolation
+checks. The controller confirmed the host tunnel was unchanged and the update
+disk was removed. All nine applied backend files and seven frontend files match
+the tested checkout. Public `/api/health` reports `enhanced-brick`, solver
+version `0.3.0`, and hosted mode; all seven public frontend files match the
+local production build byte for byte.
+
+A generated 786,432-triangle STL (37.5 MiB) uploaded through the public tunnel.
+Standard solved 2,800 bricks and Fine solved 7,840. Surface positions, quad
+connectivity, displacement, stress and maximum movement matched the local
+program within `rtol=1e-7, atol=1e-9`. Force, moment and energy balance errors
+were below `4e-13`. Another browser workspace could not solve the uploaded part,
+and public persistent sessions remained unavailable.
+
+Public Chromium checks confirmed hosted mode, upload limits, editable line width
+and layer height, and Standard/Fine selection. Desktop and 390 px mobile views
+had no JavaScript errors, failed requests or horizontal overflow. These checks
+verify deployment and numerical parity; physical calibration remains pending.
