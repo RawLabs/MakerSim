@@ -1,4 +1,16 @@
-# MakerSim on Legion
+# Legacy MakerSim deployment on Legion
+
+> **Current public app:** https://makersim.rawcastdigital.com/ now serves the
+> browser application, with simulation work dispatched to a browser worker.
+> This guide records the older landing-page and VM-backed deployment. Its
+> domain descriptions and verification records below are historical.
+> Do not follow its landing-page publish steps to update the current browser
+> app: that would publish the old landing page instead.
+>
+> As of December 9, 2026, the browser build's source and deployment configuration
+> have not been pushed to this repository. Publish that branch before documenting
+> reproducible browser build/deploy commands. The VM instructions remain relevant
+> only to maintaining the separate legacy server preview.
 
 `makersim.rawcastdigital.com` is the static landing page; the VM serves
 `makersim-playground.rawcastdigital.com`. The landing page never accepts uploads.
