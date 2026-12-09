@@ -13,8 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://makersim.rawcastdigital.com/"><strong>Live demo</strong></a> ·
-  <a href="https://makersim-playground.rawcastdigital.com/">Open the playground</a> ·
+  <a href="https://makersim.rawcastdigital.com/"><strong>Open MakerSim in your browser</strong></a> ·
   <a href="https://shftstate.rawcastdigital.com/#contact">Request a testing session</a>
 </p>
 
@@ -25,9 +24,18 @@ Upload an STL, choose your filament and print settings, paint the surfaces held
 still, and place a pull. An elasticity solver returns a relative stress
 heatmap and an optional movement preview with an adjustable display scale.
 
-The landing page stays available when the testing server is offline. Its 3D hero
-uses a precomputed result from the included bracket; the playground runs your
-own simulation when the server is online. You can also run MakerSim locally.
+**[Run MakerSim in your browser](https://makersim.rawcastdigital.com/)** — no local
+installation is needed to open the public app. The current deployment runs
+simulation work in a browser worker; it replaces the previous landing-page and
+VM-backed playground entry point.
+
+**Source/deployment status (December 9, 2026):** the public browser build is ahead
+of this repository's `main` branch. The browser implementation and its build
+instructions have not yet been pushed here. The local Python/API, CLI/MCP,
+solver details and verification instructions below describe the checked-in
+server-based implementation, not a reproducible build of the deployed browser
+app. Browser feature parity and limits must be documented against its source
+once that branch is published.
 
 **Version 0.1.0 is an early playground checkpoint.** STL viewing, painted holds,
 distributed loads, print-property assumptions, simulation, and local MCP/CLI
@@ -37,6 +45,10 @@ Results support design exploration; they do not predict failure or establish
 safe working loads. See [physics and limits](#physics-and-limits).
 
 ## Quick start
+
+Open **https://makersim.rawcastdigital.com/** to use the browser app.
+
+### Run the checked-in local version
 
 From an installed checkout:
 
@@ -583,7 +595,12 @@ need internet access for their initial installation; Three.js is bundled locally
 Geometry explicitly saved in an engineering session and its test reports persist
 across restarts in the session directory described above.
 
-### Hosted playground
+### Legacy server-hosted playground
+
+This section describes the previous VM-backed preview, not the current browser
+app at https://makersim.rawcastdigital.com/. Its server retention and upload
+policies apply only to that older deployment.
+
 
 Visit [makersim.rawcastdigital.com](https://makersim.rawcastdigital.com/) for the
 live demo and server availability. If the server is offline, 
