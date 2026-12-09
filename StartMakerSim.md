@@ -1,5 +1,14 @@
 # Start MakerSim
 
+## Browser app
+
+Open **[MakerSim](https://makersim.rawcastdigital.com/)**. The public app now
+runs simulation work in your browser; starting the Legion VM is not required
+for this browser deployment.
+
+The browser build is ahead of GitHub `main` as of December 9, 2026. The remaining
+instructions describe the checked-in local version and the legacy VM preview.
+
 ## Local instance
 
 Run `./scripts/start.sh`, then open the local URL printed by the launcher.
@@ -37,7 +46,7 @@ The viewer and agent must share the same session directory. It defaults to
 [live engineering sessions](README.md#live-engineering-sessions) for commands,
 pause/resume, saved history, and recovery. These sessions are local-only.
 
-## Demo VM
+## Legacy demo VM
 
 Run these commands in a terminal on Legion.
 
@@ -64,6 +73,5 @@ rtk sudo virsh -c qemu:///system shutdown makersim
 Shutdown can take a moment. Repeat the status check until it reports `shut off`.
 VM autostart is disabled, so start it manually after a Legion reboot.
 
-The [web demo](https://makersim.rawcastdigital.com/) shows server availability.
-After starting the VM, allow a moment for the
+After starting the legacy VM, allow a moment for the
 [playground](https://makersim-playground.rawcastdigital.com/) to become ready.
