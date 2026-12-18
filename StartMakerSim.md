@@ -1,21 +1,25 @@
 # Start MakerSim
 
-## Browser app
+## Browser simulator
 
-Open **[MakerSim](https://makersim.rawcastdigital.com/)**. The public app now
-runs simulation work in your browser; starting the Legion VM is not required
-for this browser deployment.
+Open [MakerSim](https://makersim.rawcastdigital.com/) and choose **Try the example → Simulate**. The solver runs on your device.
 
-The browser build is ahead of GitHub `main` as of December 9, 2026. The remaining
-instructions describe the checked-in local version and the legacy VM preview.
+To compare two loads, keep the same part open. Change the weight and choose **Simulate** again. Warmer colours show more stress. The **Before** and **Now** bars show how far the part moves, even when two filaments produce similar colours. See the [0.1 N and 0.2 N example](README.md#load-path-preview).
+
+Click the circular arrow to start or stop rotation. Use **Feedback & bugs** to open a public GitHub issue. Leave out private designs and personal details.
+
+For multi-part STLs, use [Your part → Pieces](README.md#multi-piece-stls) to choose which pieces to test together. For releases and weekly usage checks, see the [Cloudflare deployment guide](deploy/README.md).
 
 ## Local instance
 
-Run `./scripts/start.sh`, then open the local URL printed by the launcher.
+For a new checkout, follow the [installation instructions](README.md#installation).
+To start an existing installation, run `./scripts/start.sh`, then open the local URL printed by the launcher.
 It starts at port 8000 and chooses another available port when needed.
 
-See [installation and quick start](README.md#quick-start) for the full setup.
-The local viewer and demo accept STLs up to 64 MB / 1,000,000 triangles. Choose
+Follow the [quick start](README.md#quick-start) for your first simulation.
+The local server accepts STLs up to 64 MiB and 1,000,000 triangles.
+The [browser-only workspace](docs/browser-workspace.md#resource-handling) accepts up to
+64 MiB and 500,000 triangles, subject to the device memory budget. Choose
 **Simulation detail → Fine** for a finer solver mesh. See
 [contact areas and mesh comparisons](README.md#contact-areas-and-mesh-comparisons)
 for setting holds and comparing Standard with Fine.
@@ -25,9 +29,9 @@ for setting holds and comparing Standard with Fine.
 For CLI or MCP access without the viewer:
 
 ```bash
-rtk uv sync
-rtk .venv/bin/makersim workflow
-rtk .venv/bin/makersim session --help
+uv sync
+.venv/bin/makersim workflow
+.venv/bin/makersim session --help
 ```
 
 Configure your MCP client to launch this checkout's
@@ -45,33 +49,3 @@ The viewer and agent must share the same session directory. It defaults to
 `MAKERSIM_SESSION_DIR` in both environments when overriding it. See
 [live engineering sessions](README.md#live-engineering-sessions) for commands,
 pause/resume, saved history, and recovery. These sessions are local-only.
-
-## Legacy demo VM
-
-Run these commands in a terminal on Legion.
-
-Check whether the VM is running (read-only):
-
-```bash
-rtk virsh --readonly -c qemu:///system domstate makersim
-```
-
-`running` means the VM is on; `shut off` means it is off.
-
-Start the VM:
-
-```bash
-rtk sudo virsh -c qemu:///system start makersim
-```
-
-Stop the VM gracefully:
-
-```bash
-rtk sudo virsh -c qemu:///system shutdown makersim
-```
-
-Shutdown can take a moment. Repeat the status check until it reports `shut off`.
-VM autostart is disabled, so start it manually after a Legion reboot.
-
-After starting the legacy VM, allow a moment for the
-[playground](https://makersim-playground.rawcastdigital.com/) to become ready.

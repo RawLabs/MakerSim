@@ -1,0 +1,5 @@
+Pyodide v314.0.2 source: https://github.com/pyodide/pyodide/tree/314.0.2
+CPython 3.14.0 source: https://github.com/python/cpython/tree/v3.14.0
+Runtime distribution and unmodified package wheels: https://cdn.jsdelivr.net/pyodide/v314.0.2/full/
+Wheel-specific notices are included inside the distributed wheels.
+MakerSim and material-baseline notices are included in solver.zip.

@@ -7,35 +7,26 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/version-0.1.0--playground-60A5FA" alt="Version 0.1.0 playground">
-  <img src="https://img.shields.io/badge/demo-live%20playground-334155" alt="Live playground demo">
+  <img src="https://img.shields.io/badge/demo-browser%20simulator-334155" alt="Browser simulator">
   <img src="https://img.shields.io/badge/backend-Python%20%2B%20FastAPI-009688" alt="Python and FastAPI backend">
   <img src="https://img.shields.io/badge/viewer-Three.js%20%2B%20Vite-0F172A" alt="Three.js and Vite viewer">
 </p>
 
 <p align="center">
   <a href="https://makersim.rawcastdigital.com/"><strong>Open MakerSim in your browser</strong></a> ·
-  <a href="https://shftstate.rawcastdigital.com/#contact">Request a testing session</a>
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#installation">Install locally</a>
 </p>
 
-[![MakerSim landing page with a rotatable 3D bracket, held mounting points, a downward pull, and relative stress colors](artifacts/landing-hero.png)](https://makersim.rawcastdigital.com/)
-
 MakerSim helps makers explore how a force travels through a 3D-printed part.
-Upload an STL, choose your filament and print settings, paint the surfaces held
-still, and place a pull. An elasticity solver returns a relative stress
-heatmap and an optional movement preview with an adjustable display scale.
+Open an STL, choose your filament and print settings, paint the surfaces held
+still, and place a pull. The stress heatmap uses the same colours across tests.
+You can also preview movement at actual size or exaggerate it to see small changes.
 
-**[Run MakerSim in your browser](https://makersim.rawcastdigital.com/)** — no local
-installation is needed to open the public app. The current deployment runs
-simulation work in a browser worker; it replaces the previous landing-page and
-VM-backed playground entry point.
-
-**Source/deployment status (December 9, 2026):** the public browser build is ahead
-of this repository's `main` branch. The browser implementation and its build
-instructions have not yet been pushed here. The local Python/API, CLI/MCP,
-solver details and verification instructions below describe the checked-in
-server-based implementation, not a reproducible build of the deployed browser
-app. Browser feature parity and limits must be documented against its source
-once that branch is published.
+The browser app runs the solver on your device. STL files and simulation results
+stay in your browser. When **Share usage counts** is enabled, MakerSim sends
+counts of actions such as opening an example or completing a simulation.
+You can turn sharing off in the workspace.
 
 **Version 0.1.0 is an early playground checkpoint.** STL viewing, painted holds,
 distributed loads, print-property assumptions, simulation, and local MCP/CLI
@@ -44,13 +35,14 @@ agent explanations, test results, and human feedback for review and replay.
 Results support design exploration; they do not predict failure or establish
 safe working loads. See [physics and limits](#physics-and-limits).
 
+## Browser-only workspace
+
+The static build runs the Python solver in a dedicated browser worker and renders the result with the existing viewer. See the [browser workspace guide](docs/browser-workspace.md) for test comparisons, measured limits and build instructions. See the [Cloudflare guide](deploy/README.md) to package the simulator for upload.
+
 ## Quick start
 
-Open **https://makersim.rawcastdigital.com/** to use the browser app.
-
-### Run the checked-in local version
-
-From an installed checkout:
+Open [MakerSim](https://makersim.rawcastdigital.com/) and start with step 1 below.
+For local engineering sessions, run the following command from an installed checkout.
 
 ```bash
 ./scripts/start.sh
@@ -61,21 +53,26 @@ then ports 8001–8010 if occupied, and finally an available system-assigned por
 To choose a port, run `./scripts/start.sh 8001`. Keep the terminal open while
 working; press `Ctrl+C` to stop the app.
 
-1. Choose **Try a backpack bracket** for a ready-to-run example, or **Upload your
-   STL** in the center of the 3D workspace. After upload, file details, units, and
+1. Choose **Try the example** for a bracket with its holds and load set, or
+   **Open my STL** at the top of the workspace. After import, file details, units, and
    replacement controls appear under **Your part** on the left.
 2. Set your filament, walls, top/bottom layers, infill, and print orientation.
 3. Choose **Hold here** and click or paint mounted surfaces. Choose **Pull here**
    and click a load surface, then drag the arrow or select a direction preset.
-4. Set the weight or force and choose **Simulate**. Explore the heatmap, switch
-   back to the original part, or enable **Show movement**. Movement starts at
-   **1× actual scale**; select a larger or smaller display scale when needed.
-   The chosen scale stays fixed between runs so different loads can be compared.
+4. Set the weight or force and choose **Simulate**. Warmer colours show more stress.
+   Choose **Show movement** to see the calculated shape at **1× actual scale**.
+5. Change the load or filament and simulate again. Compare the colours and the
+   **Before** and **Now** movement bars. The [bracket screenshots](#load-path-preview)
+   show what changes when you double the pull.
 
 The included bracket starts with two mounting-hole patches held still and a
 25 lb downward pull. Clear its selections to try your own setup. Use **Orbit**
 to reach another side. Direction presets use the STL's axes, with Z up; the
 contact-size slider applies to new clicks.
+
+Use **Feedback & bugs** to [open a public GitHub issue](https://github.com/RawLabs/MakerSim/issues/new).
+For bugs, include your browser, device, steps and what you expected to happen.
+MakerSim attaches no files or simulation data.
 
 ## Local AI agent interface
 
@@ -260,7 +257,7 @@ Session state, immutable exports, test inputs and full-field reports persist in
 workspace cookie lasts one year, so reopening in the same browser restores
 access. Clearing browser cookies removes that access; the trusted local CLI
 can still read the saved session. Back up the complete directory for continuity.
-Persistent sessions are disabled on the hosted public preview.
+Persistent engineering sessions require the local installation.
 
 Saving a new session or selecting a saved one resets the viewport before loading
 that session's own part and results. **From scratch** starts with an empty viewport;
@@ -576,7 +573,7 @@ The source launcher uses Bash, Python 3.11+, Node.js 20.19+, npm, and
 [uv](https://docs.astral.sh/uv/). A browser with WebGL is required for the viewer.
 
 ```bash
-git clone https://github.com/RawLabs/MakerSim.git
+git clone --branch release/heatmap https://github.com/RawLabs/MakerSim.git
 cd MakerSim
 uv sync
 ./scripts/start.sh
@@ -595,30 +592,6 @@ need internet access for their initial installation; Three.js is bundled locally
 Geometry explicitly saved in an engineering session and its test reports persist
 across restarts in the session directory described above.
 
-### Legacy server-hosted playground
-
-This section describes the previous VM-backed preview, not the current browser
-app at https://makersim.rawcastdigital.com/. Its server retention and upload
-policies apply only to that older deployment.
-
-
-Visit [makersim.rawcastdigital.com](https://makersim.rawcastdigital.com/) for the
-live demo and server availability. If the server is offline, 
-[request a testing session through ShftState](https://shftstate.rawcastdigital.com/#contact).
-
-There is no account or database. A random HTTP-only browser cookie identifies
-each temporary workspace; another workspace cannot solve or evict its parts.
-Persistent engineering sessions and their browser controls are local-only;
-the hosted preview does not expose `/api/sessions`.
-Visitors should use non-sensitive designs. Multipart parsing can use temporary
-files; models and results are not saved as permanent documents. Hosted parts
-expire after 15 minutes and a one-minute cleanup removes expired models from
-memory. The trial admits twelve models globally and two per workspace, within a
-shared 192 MiB surface-mesh budget. Two upload requests can be received at once;
-dense STL processing and simulation share a single processing gate. Uploads are
-at most 64 MB and 1,000,000 triangles; request bodies, mesh sizes, and requests
-per client are bounded.
-
 ## Demo screens
 
 Captured from the actual application with the real local solver. The example
@@ -626,10 +599,16 @@ geometry and loading are a demonstration, not a validated bracket design.
 
 ### Load-path preview
 
-![MakerSim showing the backpack bracket with a relative stress heatmap and a downward pull](artifacts/workspace-heatmap.png)
+| 0.1 N downward pull | 0.2 N downward pull |
+| --- | --- |
+| ![PLA bracket with a blue band at the bend and 0.003609 mm of movement](artifacts/workspace-0.1N.png) | ![The same bracket with a brighter band at the bend and twice the movement](artifacts/workspace-0.2N.png) |
 
-Warm colors identify concentrated stress within this run. Colors rescale with
-each simulation and are not a failure scale.
+The same stress gets the same colour across loads and filaments by default.
+Warmer colours show higher stress. They cannot tell you whether the part will
+break. After a second test, **Before** and **Now** show how far the part moved
+on one shared scale. Two filaments can produce similar stress maps while one
+bends much farther. Opening a part resets the comparison and restores the fixed
+colour scale.
 
 <details>
 <summary>Compare 5 lb and 50 lb at the same movement scale</summary>
@@ -680,7 +659,7 @@ or permanent deformation over time.
 [Quick start](#quick-start) · [Physics and limits](#physics-and-limits) ·
 [Verification](#verification) · [Logo and brand sheet](artifacts/MakerSimLogos.png)
 
-## Current playground workflows
+## Workspace controls
 
 | In the workspace | What MakerSim helps you do |
 | --- | --- |
@@ -689,10 +668,11 @@ or permanent deformation over time.
 | **Hold & pull** | Paint several held areas and place a distributed load patch with a draggable arrow. |
 | **Add a little weight** | Enter pounds or kilograms of hanging weight, with a familiar weight equivalent. Stone and newtons remain available. |
 | **Simulation detail** | Choose Standard for a faster preview or Fine for smaller solver cells; inspect the actual mesh size under About this preview. |
-| **Simulate** | Read the test load in your chosen unit, calculated maximum movement and peak surface stress; explore relative stress and movement at a fixed, adjustable display scale. |
+| **Simulate** | Compare the stress map, maximum movement and peak stress with the previous test on this part. |
 
-The viewer supports orbit, zoom, pan, camera fit, grid visibility, and optional
-slow rotation. Changing material, print settings, holds, direction, load, or
+The viewer supports orbit, zoom, pan, camera fit and grid visibility. Click the
+rotation button once to start turning the part and again to stop.
+Changing material, print settings, holds, direction, load, or
 simulation detail clears the previous result so the displayed preview matches
 the current setup.
 Changing only the load unit converts the displayed amount and preserves the same
@@ -701,16 +681,31 @@ reloads, agent updates and history replay. With no saved preference, agent previ
 use the saved test's weight unit, or pounds when a test uses newtons.
 
 STLs do not declare their units. MakerSim defaults to millimetres; choose inches
-when appropriate and check the displayed dimensions. Files can contain up to
-64 MB and 1,000,000 triangles in the browser, local CLI, and MCP. Binary STL
+when appropriate and check the displayed dimensions. The local server, CLI and MCP accept STLs up to 64 MiB and
+1,000,000 triangles. The [browser-only workspace](docs/browser-workspace.md#resource-handling)
+accepts up to 64 MiB and 500,000 triangles, subject to the device memory budget. Binary STL
 is preferable for dense exports because it is smaller than ASCII. Open surfaces
-can be viewed but must be repaired before solving. Simulation requires one
-connected, closed solid with consistent triangle winding. Inconsistent triangle
-directions produce a repair message
-before they can affect the print-property estimate. A hollow solid may have
-separate closed surfaces around enclosed cavities; those are accepted after
-containment checks. Disconnected solids, overlapping cavities, and touching
-or crossing cavity surfaces remain rejected.
+can be viewed but must be repaired before solving. Each piece needs a closed surface with
+consistent triangle winding. Enclosed cavity walls stay with their parent
+piece and undergo containment and intersection checks.
+
+### Multi-piece STLs
+
+In **Your part → Pieces**, uncheck pieces to exclude them from the viewer and
+solver. Recheck them to restore them from the original STL. Changing the
+selection clears holds, the pull and results. Selection supports up to 64
+separate surfaces. For a two-piece clamp, leave both halves included and
+place the hold and pull on the outer surfaces.
+
+The workspace treats included pieces as a **bonded assembly**. It samples
+each solid on a common grid, combines their volumes and bridges up to one
+empty cell between distinct pieces along a grid axis. Mesh detail can change
+which gaps close. Pieces must already be in their assembled positions.
+The preview treats the joint as continuous printed material and assumes
+fasteners are at least as strong as the print. It cannot predict joint slip,
+opening, bolt preload or fastener failure. The simulation API requires
+`bond_pieces: true` to enable this approximation. Single-solid validation
+remains the default for direct solver calls.
 
 ### Contact areas and mesh comparisons
 
@@ -738,7 +733,7 @@ the displayed movement, peak stress, and actual cell size under **About this
 preview**. Changing patch sizes between runs changes the test itself. A noticeable
 change between Standard and Fine means resolution still affects the result; two
 levels alone do not establish mesh convergence. Compare numerical values as well
-as colors, because each heatmap uses its own relative scale.
+as colours, especially when using **Fit each test**.
 
 ## Physics and limits
 
@@ -799,9 +794,18 @@ incompatible displacement modes are not drawn as a continuous surface field.
 Legacy triangle reports retain triangle interpolation; reports without
 connectivity retain their older interpolation.
 
-Colors rescale to each run's 98th percentile. Compare numerical movement and
-stress values, not colors alone. Displayed movement defaults to actual scale
-(1×); explicit reduction/exaggeration stays fixed across reruns. Under unchanged
+The total pull is measured in newtons (N). The map shows local stress in MPa
+(N/mm²). The fixed scale blends between 0, 0.01, 0.05, 0.2, 1, 5, 20 and 50 MPa,
+giving low stresses more room on the legend. Red includes everything at or above
+50 MPa. This is a display choice and has no meaning as a strength limit.
+
+Under **About this preview → Colour scale**, **Fit each test** sets red at
+each run's 98th percentile of surface stress. This helps reveal small differences
+within a part, but two different loads can look identical. **Fit once and keep
+this range** holds the current test's fitted range across reruns.
+
+Displayed movement defaults to actual scale (1×). The chosen display multiplier
+stays fixed across reruns and has no effect on the comparison bars. Under unchanged
 conditions a tenfold load gives tenfold calculated movement. Large movement
 exceeds this linear model's validity and does not predict the real deformed shape.
 
@@ -944,14 +948,17 @@ The frontend opens at **http://127.0.0.1:5173** and proxies `/api` to Python.
 | `backend/` | Local CLI/MCP, persistent session store and API, local and hosted API, STL parsing, material adapter, and elasticity solver. |
 | `backend/data/` | Example STL, archived materials, generic baselines, and their license. |
 | `frontend/` | Vite workspace, floating agent window, session replay, viewer, and bundled Three.js. |
-| `deploy/` | Static landing page, 3D hero sources, and isolated VM deployment files. |
+| `deploy/` | [Cloudflare release guide](deploy/README.md) and [usage report](deploy/analytics/README.md). |
 | `scripts/` | Launcher, checks, example generation, and browser QA transport. |
 | `tests/` | Solver, API, CLI/MCP, session persistence and controls, launcher, and viewer interaction checks. |
-| `artifacts/` | Brand sheet, landing hero, application screenshots, and the real-life hook comparison poster. |
+| `artifacts/` | Brand sheet, application screenshots, and the real-life hook comparison poster. |
 
 ## Verification
 
-From the repository root:
+For the browser-only workspace, follow the [static build instructions](docs/browser-workspace.md#build-and-serve),
+then run the [end-to-end browser check](docs/browser-workspace.md#verification) against that build.
+
+For the native application and shared components, run this from the repository root:
 
 ```bash
 ./scripts/check.sh
@@ -1001,8 +1008,8 @@ MAKERSIM_CHROMIUM=/usr/bin/chromium node scripts/browser-smoke.mjs
 `MAKERSIM_PLAYWRIGHT_MODULE` can point to an existing Playwright module. The
 harness serves built files through browser request interception and connects to
 the real API in-process. It checks center upload, left-side replacement, painted
-holds, arrow dragging, solving, reruns, unit conversion, help, movement, and mobile
-layout. Full WebGL browser checks pass. Chromium needs socket access and may need
+holds, arrow dragging, solving, fixed colours at 0.1 N and 0.2 N, movement bars,
+unit conversion, help and mobile layout. Chromium needs socket access and may need
 to run outside a restrictive sandbox. This intercepted harness does not verify
 a live localhost deployment.
 

@@ -22,3 +22,13 @@ export function movementLabel(scale) {
   if(scale===1)return 'Movement at actual scale · 1×';
   return `Movement ${scale<1?'reduced':'exaggerated'} ${formatQuantity(scale)}× · visual only`;
 }
+
+export function changeLabel(current, previous) {
+  if (current === previous) return '0%';
+  if (previous === 0) return 'from zero';
+  const percent = Math.abs((current - previous) / previous * 100);
+  if (percent < 0.1) return current > previous ? '↑ <0.1%' : '↓ <0.1%';
+  if (current > 0 && current < previous && percent >= 99.95) return '↓ >99.9%';
+  const amount = percent.toLocaleString('en-US', {maximumFractionDigits:1});
+  return (current > previous ? '+' : '−') + amount + '%';
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile,writeFile,mkdir } from 'node:fs/promises';
 import * as THREE from '../frontend/src/vendor/three.module.js';
-import { PartViewer } from '../frontend/src/viewer.js';
+import { PartViewer, stressColorIndex } from '../frontend/src/viewer.js';
 import { formatQuantity, movementLabel } from '../frontend/src/result-display.js';
 
 // Exercise actual geometry, raycasting, pointer handlers and colour mapping.
@@ -55,6 +55,13 @@ if(process.argv.includes('--prepare')) {
 const result=JSON.parse(await readFile(`${qaDirectory}/result.json`,'utf8'));assert.ok(result.patches.loaded_nodes>=3);
 console.log('Real solver returned a distributed-load field.');
 viewer.setResult(result);
+assert.equal(viewer.scaleMode,'fixed');
+const fixed=[0,.01,.05,.2,1,5,20,50];
+assert.deepEqual(viewer.heatmapStops,fixed);
+fixed.forEach((value,i)=>assert.equal(stressColorIndex(value),i));
+assert.equal(stressColorIndex(.005),.5);
+assert.equal(stressColorIndex(3),4.5);
+assert.equal(stressColorIndex(500),fixed.length-1);
 assert.ok(viewer.stress.every(Number.isFinite));assert.ok(viewer.displacements.every(Number.isFinite));
 assert.ok(Math.max(...viewer.stress)>Math.min(...viewer.stress));
 const before=new Float32Array(viewer.part.geometry.attributes.position.array);
@@ -72,7 +79,24 @@ const heavier={...result,force_newtons:result.force_newtons*10,
 viewer.setResult(heavier);assert.deepEqual(viewer.part.geometry.attributes.position.array,before);
 viewer.setDeformation(true);
 for(let i=0;i<before.length;i++)assert.ok(Math.abs(viewer.part.geometry.attributes.position.array[i]-before[i]-movement[i]*10)<5e-5,'Ten times the load must show ten times the movement');
-assert.ok(viewer.colors.every((v,i)=>Math.abs(v-colors[i])<1e-5),'Relative stress colors can remain the same while absolute stress changes');
+assert.deepEqual(viewer.heatmapStops,fixed);
+assert.ok(viewer.colors.some((v,i)=>Math.abs(v-colors[i])>.1),'A tenfold load must visibly change the default colours');
+viewer.setResult({...result,heatmap_scale_mpa:heavier.heatmap_scale_mpa});
+assert.deepEqual(viewer.colors,colors,'Identical stress keeps its colour regardless of the run percentile');
+viewer.setScaleMode('relative');
+viewer.setResult(heavier);
+const relativeColors=new Float32Array(viewer.colors);
+viewer.setScaleMode('locked');
+viewer.clearResult();
+viewer.setResult(result);
+assert.equal(viewer.heatmapStops.at(-1),heavier.heatmap_scale_mpa);
+assert.ok(viewer.colors.some((v,i)=>Math.abs(v-relativeColors[i])>.01),'A lighter load must change colours on the locked scale');
+viewer.setScaleMode('relative');
+assert.equal(viewer.heatmapStops.at(-1),result.heatmap_scale_mpa);
+assert.ok(viewer.colors.every((v,i)=>Math.abs(v-relativeColors[i])<1e-5),'Fitting each run preserves relative contrast');
+viewer.setScaleMode('fixed');
+assert.deepEqual(viewer.colors,colors);
+viewer.setResult(heavier);viewer.setDeformation(true);
 viewer.setDeformationScale(.01);assert.equal(viewer.deformationFactor(),.01);
 assert.ok(viewer.part.geometry.attributes.position.array.some((v,i)=>Math.abs(v-before[i])>1e-5));
 viewer.setResult(result);viewer.setDeformation(true);
@@ -83,10 +107,12 @@ assert.equal(movementLabel(.01),'Movement reduced 0.01× · visual only');
 assert.equal(movementLabel(1),'Movement at actual scale · 1×');
 assert.equal(movementLabel(100),'Movement exaggerated 100× · visual only');
 assert.notEqual(formatQuantity(1e-9),'0','Do not round small movements to zero');
-viewer.clearResult();assert.deepEqual(viewer.part.geometry.attributes.position.array,before);
+viewer.setScaleMode('locked');viewer.clearResult();assert.deepEqual(viewer.part.geometry.attributes.position.array,before);
 assert.equal(viewer.markers.visible,true);assert.equal(viewer.result,null);
 viewer.undoHold();viewer.clearSelections();assert.equal(viewer.fixtures.length,0);assert.equal(viewer.load,null);
 await viewer.setFile(buffer,'inch');assert.ok(Math.abs(viewer.span-79*25.4)<1e-3);
+assert.equal(viewer.lockedScale,null,'A replacement part resets the colour scale');
+assert.equal(viewer.scaleMode,'fixed');
 assert.equal(viewer.deformationFactor(),1,'A replacement part starts at actual scale');
 // A closed STL may have all winding reversed. Picks and surface projection must
 // still use its outward side, including when file normals are stale.

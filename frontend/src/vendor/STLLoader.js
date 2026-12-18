@@ -150,9 +150,8 @@ class STLLoader extends Loader {
 
 			}
 
-			// Couldn't find "solid" text at the beginning; it is binary STL.
-
-			return true;
+			// The declared binary record count did not match the available bytes.
+			throw new Error('Invalid binary STL length or unrecognized ASCII STL header.');
 
 		}
 

@@ -6,7 +6,24 @@ import { createSurfaceSampler } from './surface-interpolation.js';
 const BLUE = new THREE.Color('#9FB3C8');
 const HOLD = new THREE.Color('#5DE3B3');
 const PULL = new THREE.Color('#FFB36A');
-const HEAT = ['#3769e8','#2aa8f1','#33c7b4','#ead861','#f69b47','#ef5c52'].map(c=>new THREE.Color(c));
+// Each stop occupies the same width on the legend. Closely spaced low-end
+// values keep light loads visible without changing colours between solves.
+export const stressRamp = [
+  {mpa:0, color:'#442184'}, {mpa:0.01, color:'#364ee2'}, {mpa:0.05, color:'#11a6f1'},
+  {mpa:0.2, color:'#22c3d4'},
+  {mpa:1, color:'#33c7a2'}, {mpa:5, color:'#ead861'}, {mpa:20, color:'#f69b47'},
+  {mpa:50, color:'#ef5c52'},
+];
+const HEAT = stressRamp.map(stop=>new THREE.Color(stop.color));
+const fixedStops = stressRamp.map(stop=>stop.mpa);
+
+export function stressColorIndex(stress, stops=fixedStops) {
+  if(stress<=0)return 0;
+  for(let i=1;i<stops.length;i++) {
+    if(stress<stops[i])return i-1+(stress-stops[i-1])/(stops[i]-stops[i-1]);
+  }
+  return stops.length-1;
+}
 const v3 = (a) => new THREE.Vector3(...a);
 
 function refineGeometry(geometry, target) {
@@ -47,6 +64,7 @@ export class PartViewer {
     this.container=container; this.callbacks=callbacks;
     this.mode='orbit';this.radius=6;this.fixtures=[];this.load=null;
     this.direction=[0,0,-1];this.result=null;this.heatmap=true;this.deform=false;this.deformationScale=1;
+    this.scaleMode='fixed';this.lockedScale=null;
     this.busy=false;this.span=100;this.pointerDown=false;this.dragStart=null;
     this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color('#0F172A');
@@ -82,7 +100,7 @@ export class PartViewer {
     this.resize();this.animate();
   }
   resize() {
-    const {width,height}=this.container.getBoundingClientRect();
+    const {width,height}=this.renderer.domElement.getBoundingClientRect();
     this.renderer.setSize(width,height,false);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();
   }
   makeGrid(size,z) {
@@ -96,13 +114,14 @@ export class PartViewer {
     this.animation=requestAnimationFrame(()=>this.animate());
     this.controls.update();this.renderer.render(this.scene,this.camera);
   }
-  async setFile(buffer,unit='mm') {
+  async setFile(buffer,unit='mm',solverCenter=null) {
     let geometry=new STLLoader().parse(buffer);
     const raw=geometry.attributes.position.array;
     for(const value of raw)if(!Number.isFinite(value)){geometry.dispose();throw new Error('The STL contains invalid coordinates.');}
     if(!raw.length){geometry.dispose();throw new Error('The STL contains no triangles.');}
     if(unit==='inch')geometry.scale(25.4,25.4,25.4);
     geometry.computeBoundingBox();const center=geometry.boundingBox.getCenter(new THREE.Vector3());
+    if(solverCenter)center.fromArray(solverCenter);
     geometry.translate(-center.x,-center.y,-center.z);
     geometry.computeBoundingBox();const dimensions=geometry.boundingBox.getSize(new THREE.Vector3());
     const span=Math.max(...dimensions.toArray());
@@ -121,6 +140,7 @@ export class PartViewer {
     this.colors=new Float32Array(this.original.length);
     geometry.setAttribute('color',new THREE.BufferAttribute(this.colors,3));
     this.fixtures=[];this.load=null;this.result=null;this.displacements=null;this.stress=null;this.fieldSamples=null;this.deform=false;this.deformationScale=1;
+    this.scaleMode='fixed';this.lockedScale=null;
     this.makeGrid(span,geometry.boundingBox.min.z-span*.045);this.fit();this.redrawMarkers();this.recolor();
     return dimensions.toArray();
   }
@@ -129,6 +149,7 @@ export class PartViewer {
     if(this.part){this.scene.remove(this.part);this.part.geometry.dispose();this.part.material.dispose();this.part=null;}
     this.original=null;this.colors=null;this.fixtures=[];this.load=null;this.result=null;
     this.displacements=null;this.stress=null;this.fieldSamples=null;this.deform=false;this.deformationScale=1;this.direction=[0,0,-1];
+    this.scaleMode='fixed';this.lockedScale=null;
     this.brush.visible=false;this.span=100;this.makeGrid(100,-30);this.redrawMarkers();
     this.setMode('orbit');this.setBusy(this.busy);this.fit();this.callbacks.selection();
   }
@@ -227,16 +248,26 @@ export class PartViewer {
       center.position.copy(origin);center.renderOrder=19;this.markers.add(center);
     }
   }
+  get heatmapStops() {
+    if(this.scaleMode==='fixed')return fixedStops;
+    const limit=this.lockedScale ?? this.result.heatmap_scale_mpa;
+    return HEAT.map((_,i)=>limit*(i/(HEAT.length-1)));
+  }
+  setScaleMode(mode) {
+    this.scaleMode=mode;
+    this.lockedScale=mode==='locked' ? this.result.heatmap_scale_mpa : null;
+    this.recolor();
+  }
   recolor() {
     if(!this.part)return;
     const normal=this.part.geometry.attributes.normal.array;
+    const stops=this.result&&this.heatmap ? this.heatmapStops : null;
     const patches=[...this.fixtures.map(p=>({...p,color:HOLD})),...(this.load?[{...this.load,color:PULL}]:[])];
     const mixed=new THREE.Color();
     for(let i=0;i<this.original.length;i+=3) {
       let color=BLUE;
-      if(this.result&&this.heatmap) {
-        const value=Math.min(1,Math.max(0,this.stress[i/3]/this.result.heatmap_scale_mpa));
-        const index=value*(HEAT.length-1),lo=Math.floor(index);
+      if(stops) {
+        const index=stressColorIndex(this.stress[i/3],stops),lo=Math.floor(index);
         color=mixed.copy(HEAT[lo]).lerp(HEAT[Math.min(lo+1,HEAT.length-1)],index-lo);
       } else {
         for(const patch of patches) {

@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>MakerSim bracket probe</title>
+<h1>MakerSim bracket probe</h1><label>Mesh <select id="size"><option>small</option><option>standard</option><option>fine</option></select></label>
+<button id="run">Solve 5 lbf bracket</button><pre id="output"></pre>
+<script type="module">
+const run = document.querySelector("#run"), output = document.querySelector("#output");
+const worker = new Worker("./worker.js", {type:"module"});
+worker.onmessage = ({data}) => {
+  window.lastProbe = data;
+  output.textContent = data.error || JSON.stringify({
+    elements: data.result.mesh.elements, displacement_mm: data.result.max_displacement_mm,
+    wasm_heap_MiB: data.wasmHeapMiB, checks: data.result.checks, parse_mesh_solve_seconds: data.seconds
+  }, null, 2);
+  run.disabled = false;
+};
+worker.onerror = e => { output.textContent = e.message; run.disabled = true; };
+run.onclick = () => {
+  run.disabled = true;
+  output.textContent = "Solving…";
+  worker.postMessage(document.querySelector("#size").value);
+};
+</script>

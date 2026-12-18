@@ -18,6 +18,7 @@ import numpy as np
 
 from .geometry import TriangleMesh, read_stl
 from .limits import MAX_STL_BYTES, MAX_TRIANGLES
+from .preview import model_summary, finish_result
 from .materials import MATERIALS
 from .schemas import SimulationRequest
 from .solver import SOLVER_VERSION, SimulationError, VolumeMesh, create_volume, solve
@@ -69,7 +70,7 @@ class Model:
     created: float
     volume: VolumeMesh | None = None
     owner: str | None = None
-    volume_detail: str | None = None
+    volume_detail: tuple[str, bool] | None = None
 
 
 models: OrderedDict[str, Model] = OrderedDict()
@@ -142,14 +143,7 @@ def store_model(data: bytes, unit: str, owner: str | None = None) -> dict:
             raise HTTPException(429, 'The preview workspace is full. Please try again in a few minutes.')
         model_id = uuid.uuid4().hex
         models[model_id] = Model(mesh, now, owner=owner)
-    closed = mesh.is_watertight
-    problem = None
-    if not closed:
-        problem = 'This STL has an open surface. You can view it, but repair it before simulating.'
-    elif not mesh.has_consistent_winding:
-        problem = 'This STL has inconsistent triangle directions. Repair its normals in your slicer before simulating.'
-    return {"model_id": model_id, "dimensions_mm": mesh.extents.tolist(), "triangles": len(mesh.faces), "watertight": closed,
-            "simulation_ready": problem is None, "notes": [problem] if problem else []}
+    return model_summary(mesh, model_id)
 
 
 @app.post('/api/models')
@@ -171,26 +165,20 @@ async def upload(request: Request, file: UploadFile = File(...), unit: str = For
 
 
 def run_solver(model: Model, request: SimulationRequest, material: dict) -> dict:
-    if not model.mesh.is_watertight:
+    if not request.bond_pieces and not model.mesh.is_watertight:
         raise SimulationError('This STL has an open surface. Repair it in your slicer and export again before simulating.')
     resolution, max_cells = MESH_DETAILS[request.mesh_detail]
     if HOSTED:
         # Avoid retaining a full solver mesh for every public visitor.
-        volume = create_volume(model.mesh, resolution, max_cells=max_cells)
+        volume = create_volume(model.mesh, resolution, max_cells=max_cells, bond_pieces=request.bond_pieces)
     else:
-        if model.volume is None or model.volume_detail != request.mesh_detail:
+        if model.volume is None or model.volume_detail != (request.mesh_detail, request.bond_pieces):
             model.volume = None
-            model.volume = create_volume(model.mesh, resolution, max_cells=max_cells)
-            model.volume_detail = request.mesh_detail
+            model.volume = create_volume(model.mesh, resolution, max_cells=max_cells, bond_pieces=request.bond_pieces)
+            model.volume_detail = (request.mesh_detail, request.bond_pieces)
         volume = model.volume
     result = solve(volume, model.mesh, material, request)
-    coarsened = volume.pitch > float(model.mesh.extents.max())/resolution * 1.001
-    result['mesh'].update(detail=request.mesh_detail, requested_resolution=resolution,
-                          max_cells=max_cells, coarsened_for_budget=coarsened)
-    if coarsened:
-        result['notes'].append('Mesh cells were enlarged to stay within the preview memory budget. The actual cell size is shown below.')
-    result['material_provenance'] = material['provenance']
-    return result
+    return finish_result(result, volume, model.mesh, request.mesh_detail, resolution, max_cells, material)
 
 
 @app.post('/api/simulate')

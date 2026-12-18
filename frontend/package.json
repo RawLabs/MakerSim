@@ -7,9 +7,13 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vite preview --host 127.0.0.1",
+    "build:browser": "vite build --mode browser --base ./ --outDir dist-browser && python3 ../scripts/stage_browser.py dist-browser/solver --workspace"
   },
   "devDependencies": {
     "vite": "6.4.4"
+  },
+  "dependencies": {
+    "meshoptimizer": "1.0.1"
   }
 }

@@ -107,7 +107,12 @@ try {
   assert.ok(smallMovement>0);
   assert.equal(await page.locator('#result-force').innerText(),'5 lb');
   assert.equal(await page.locator('#force-unit').inputValue(),'lbf');
-  const smallStress=Number((await page.locator('#result-stress').innerText()).replace(/,/g,'').replace(' MPa',''));
+  const readStress=async()=>Number((await page.locator('#view-stress').innerText()).replace(/,/g,'').replace(' MPa',''));
+  const smallStress=await readStress();
+  assert.ok(smallStress>0);
+  const fixedLegend=await page.locator('#heat-labels span').allTextContents();
+  assert.deepEqual(fixedLegend,['0','0.01','0.05','0.2','1','5','20','50+']);
+  assert.equal(await page.textContent('#heat-material'),'PLA · 22.24 N');
   await page.locator('#movement-scale').selectOption('0.01');
   assert.match(await page.locator('#deformation-label').innerText(),/reduced 0.01×/);
   assert.equal(await readMovement(),smallMovement,'Display scaling must not change the calculated movement');
@@ -124,8 +129,14 @@ try {
   const largeMovement=await readMovement();
   assert.equal(await page.locator('#result-force').innerText(),'50 lb');
   assert.ok(Math.abs(largeMovement/smallMovement-10)<.01,'50 lb must calculate ten times the movement of 5 lb');
-  const largeStress=Number((await page.locator('#result-stress').innerText()).replace(/,/g,'').replace(' MPa',''));
+  const largeStress=await readStress();
   assert.ok(Math.abs(largeStress/smallStress-10)<.01);
+  assert.deepEqual(await page.locator('#heat-labels span').allTextContents(),fixedLegend);
+  const barWidth=id=>page.locator('#'+id).evaluate(el=>parseFloat(el.style.width));
+  assert.ok(Math.abs(await barWidth('previous-bar')-10)<.01);
+  assert.equal(await barWidth('current-bar'),100);
+  assert.equal(await page.textContent('#previous-setup'),'Before · PLA · 5 lb');
+  assert.equal(await page.textContent('#current-setup'),'Now · PLA · 50 lb');
   await page.locator('.switch-label').click();
   assert.match(await page.locator('#deformation-label').innerText(),/exaggerated 10×/);
   await page.screenshot({path:resolve(shots,'workspace-movement-50lb.png'),fullPage:true});
@@ -157,6 +168,33 @@ try {
   assert.equal(await page.locator('#simulate').isDisabled(),false);
   await page.locator('.material-details summary').click();
   await page.locator('#mesh-detail').selectOption('standard');
+  // Start the light-load comparison from a clean copy of the same part.
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('#material').value==='generic-pla');
+  await page.click('#load-example');
+  await page.waitForFunction(()=>!document.querySelector('#simulate').disabled);
+  await page.selectOption('#force-unit','N');
+  for(const force of ['0.1','0.2']){
+    await page.fill('#force',force);
+    await page.click('#simulate');
+    await page.locator('#result-panel').waitFor();
+    assert.deepEqual(await page.locator('#heat-labels span').allTextContents(),fixedLegend);
+    assert.equal(await page.textContent('#heat-material'),`PLA · ${force} N`);
+    assert.equal(await page.isVisible('#previous-run'),force==='0.2');
+    await page.locator('#viewport').screenshot({path:resolve(shots,`workspace-${force}N.png`)});
+  }
+  assert.ok(Math.abs(await barWidth('previous-bar')-50)<.01);
+  assert.equal(await barWidth('current-bar'),100);
+  await page.selectOption('#material','generic-petg');
+  await page.click('#simulate');
+  await page.locator('#result-panel').waitFor();
+  assert.equal(await page.textContent('#previous-setup'),'Before · PLA · 0.2 N');
+  assert.equal(await page.textContent('#current-setup'),'Now · PETG · 0.2 N');
+  assert.ok(await barWidth('previous-bar')<await barWidth('current-bar'));
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('#viewport').screenshot({path:resolve(shots,'workspace-compare-mobile.png')});
+  await page.setViewportSize({width:1440,height:1060});
+  await page.selectOption('#material','generic-pla');
   await page.locator('#clear-selection').click();
   assert.equal(await page.locator('#simulate').isDisabled(),true);
 

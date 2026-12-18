@@ -11,6 +11,26 @@ export function createSurfaceSampler(result) {
   if(faces!=null&&(!Array.isArray(faces)||!faces.length||faces.some(ids=>!Array.isArray(ids)||ids.length!==(quads?4:3)
     ||ids.some(i=>!Number.isInteger(i)||i<0||i>=positions.length))))throw invalid();
   const key=(x,y,z)=>`${x},${y},${z}`;
+  // A bonded joint can bury the original STL faces. Interpolate inside
+  // the containing brick using the solver's eight-corner ordering.
+  let sampleBrick;
+  if(result.bonded_cells){
+    const size=result.mesh.cell_size_mm,origin=positions[0],bricks=new Map();
+    if(!Array.isArray(size)||size.length!==3||size.some(x=>!Number.isFinite(x)||x<=0))throw invalid();
+    const local=p=>p.map((x,i)=>(x-origin[i])/size[i]);
+    for(const ids of result.bonded_cells){
+      if(ids.length!==8||ids.some(i=>!Number.isInteger(i)||!positions[i]))throw invalid();
+      bricks.set(key(...local(positions[ids[0]]).map(Math.round)),ids);
+    }
+    sampleBrick=p=>{
+      const q=local(p),base=q.map(Math.floor);
+      const indices=bricks.get(key(...base));
+      if(!indices)return null;
+      const [x,y,z]=q.map((v,i)=>v-base[i]);
+      const xy=[(1-x)*(1-y),x*(1-y),x*y,(1-x)*y];
+      return {indices,weights:[...xy.map(w=>w*(1-z)),...xy.map(w=>w*z)]};
+    };
+  }
   const exactNodes=new Map(positions.map((p,i)=>[key(...p),i]));
   const buckets=new Map(),neighborhoods=new Map();
   const point=new THREE.Vector3(),nearest=new THREE.Vector3(),barycentric=new THREE.Vector3(),delta=new THREE.Vector3();
@@ -57,6 +77,8 @@ export function createSurfaceSampler(result) {
   return (p,normal)=>{
     const exact=exactNodes.get(key(...p));
     if(exact!==undefined)return {indices:[exact],weights:[1]};
+    const brick=sampleBrick?.(p);
+    if(brick)return brick;
     const normalLength=normal?Math.hypot(...normal):0;
     const cell=p.map(x=>Math.floor(x/pitch));point.fromArray(p);
     if(surfaces) {
@@ -64,7 +86,7 @@ export function createSurfaceSampler(result) {
       for(let radius=1;radius<=3;radius++) {
         for(const i of candidates(cell,radius)) {
           const face=surfaces[i],{ids,triangle,normal:outward}=face;
-          if(normalLength>1e-8&&outward.x*normal[0]+outward.y*normal[1]+outward.z*normal[2]<=.2*normalLength)continue;
+          if(!sampleBrick&&normalLength>1e-8&&outward.x*normal[0]+outward.y*normal[1]+outward.z*normal[2]<=.2*normalLength)continue;
           let u,v;
           if(quads) {
             delta.subVectors(point,face.origin);

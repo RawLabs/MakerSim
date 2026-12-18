@@ -26,6 +26,7 @@ class TriangleMesh:
     vertices: np.ndarray
     faces: np.ndarray
     source_center_mm: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    source_face_mask: np.ndarray | None = field(default=None, repr=False)
     _validated_signature: bytes | None = field(default=None,init=False,repr=False,compare=False)
 
     @property
@@ -54,7 +55,7 @@ class TriangleMesh:
     def is_watertight(self):
         edges = np.sort(self.faces[:, [[0,1],[1,2],[2,0]]].reshape(-1,2), axis=1)
         # Integer edge keys avoid sorting millions of two-column records.
-        _, counts = np.unique(edges[:,0]*len(self.vertices)+edges[:,1], return_counts=True)
+        _, counts = np.unique(edges[:,0].astype(np.int64,copy=False)*len(self.vertices)+edges[:,1], return_counts=True)
         return bool(np.all(counts == 2))
 
     @property
@@ -62,7 +63,7 @@ class TriangleMesh:
         # Shared edges must run in opposite directions on adjacent faces.
         edges = self.faces[:, [[0,1],[1,2],[2,0]]].reshape(-1,2)
         ordered = np.sort(edges, axis=1)
-        _, inverse = np.unique(ordered[:,0]*len(self.vertices)+ordered[:,1], return_inverse=True)
+        _, inverse = np.unique(ordered[:,0].astype(np.int64,copy=False)*len(self.vertices)+ordered[:,1], return_inverse=True)
         signs = np.where(edges[:,0] < edges[:,1], 1, -1)
         return bool(np.all(np.bincount(inverse, weights=signs) == 0))
 
@@ -70,17 +71,56 @@ class TriangleMesh:
     def components(self):
         return self._component_labels()[0]
 
-    def _component_labels(self):
+    def _component_labels(self, *, pair_edges=False):
         from scipy.sparse import coo_matrix
         from scipy.sparse.csgraph import connected_components
         # Surface pieces must share an edge, not just a zero-area point contact.
         edges = np.sort(self.faces[:, [[0,1],[1,2],[2,0]]].reshape(-1,2),axis=1)
-        keys = edges[:,0]*len(self.vertices)+edges[:,1]
-        order = np.argsort(keys)
+        keys = edges[:,0].astype(np.int64,copy=False)*len(self.vertices)+edges[:,1]
+        order = np.argsort(keys, kind='stable')
         adjacent = keys[order[1:]] == keys[order[:-1]]
+        if pair_edges:
+            # Some exporters write touching closed shells consecutively. Pair
+            # coincident edges in file order, then verify each shell separately.
+            adjacent[1::2] = False
         first, second = order[:-1][adjacent]//3, order[1:][adjacent]//3
         graph = coo_matrix((np.ones(len(first)), (first,second)),shape=(len(self.faces),len(self.faces)))
         return connected_components(graph,directed=False)
+
+    def pieces(self):
+        """Return source face labels and individual meshes in assembly coordinates."""
+        count, labels = self._component_labels()
+        if not self.is_watertight:
+            paired_count, paired = self._component_labels(pair_edges=True)
+            if 1 < paired_count <= 64 and all(
+                    self._subset(paired == i).is_watertight for i in range(paired_count)):
+                count, labels = paired_count, paired
+        if count == 1:
+            return labels, [self]
+        if count > 64:
+            raise ValueError("Piece selection supports up to 64 separate surfaces.")
+        shells = [self._subset(labels == i) for i in range(count)]
+        bounds = np.array([shell.bounds for shell in shells])
+        volumes = np.array([shell.volume for shell in shells])
+        parents = np.arange(count)
+        # Keep inward cavity walls with their enclosing body. Full containment
+        # and intersection checks still run during validate_single_solid.
+        for i in np.argsort(-abs(volumes)):
+            containers = np.flatnonzero((volumes * volumes[i] < 0)
+                & (abs(volumes) > abs(volumes[i]))
+                & (bounds[:,0] < bounds[i,0]).all(axis=1)
+                & (bounds[:,1] > bounds[i,1]).all(axis=1))
+            for j in containers[np.argsort(abs(volumes[containers]))]:
+                if _points_inside_surface(shells[i].vertices[:1], shells[j].triangles, self.extents.max()*1e-8):
+                    parents[i] = parents[j]
+                    break
+        roots, ids = np.unique(parents, return_inverse=True)
+        labels = ids[labels]
+        return labels, [self._subset(labels == i) for i in range(len(roots))]
+
+    def _subset(self, mask):
+        used, inverse = np.unique(self.faces[mask], return_inverse=True)
+        return TriangleMesh(self.vertices[used], inverse.reshape(-1, 3), self.source_center_mm)
 
     def validate_single_solid(self):
         """Allow closed cavity surfaces belonging to one connected solid.
@@ -118,7 +158,7 @@ class TriangleMesh:
         other_faces = int(np.sum(face_labels != outer_id))
         other_vertices = len(np.unique(self.faces[face_labels != outer_id]))
         face_counts = np.bincount(face_labels,minlength=count)[cavity_ids]
-        pair_checks = (other_faces**2-int(face_counts@face_counts))//2
+        pair_checks = (other_faces**2-sum(int(n)**2 for n in face_counts))//2
         pair_checks += max(0,count-2)*other_faces
         if len(outer)*(other_faces+other_vertices)+pair_checks > MAX_SHELL_CHECKS:
             raise ValueError('Checking this STL\'s enclosed surfaces exceeds the quick mesh limit. Try a lower-detail export.')
@@ -396,13 +436,14 @@ def _surfaces_intersect(first,second,second_min,second_max,tolerance):
     return False
 
 
-def read_stl(data: bytes, unit: str = 'mm') -> TriangleMesh:
+def read_stl(data: bytes, unit: str = 'mm', *, max_triangles: int | None = None) -> TriangleMesh:
     if len(data) > MAX_STL_BYTES:
         raise ValueError('This STL is over 64 MB. Use a binary STL or export at a lower detail level.')
-    triangle_limit = f'Use an STL with at most {MAX_TRIANGLES:,} triangles. Export at a lower detail level.'
+    max_triangles = MAX_TRIANGLES if max_triangles is None else min(MAX_TRIANGLES, max_triangles)
+    triangle_limit = f'Use an STL with at most {max_triangles:,} triangles. Export at a lower detail level.'
     if len(data) >= 84 and 84 + struct.unpack_from('<I', data, 80)[0]*50 == len(data):
         count = struct.unpack_from('<I', data, 80)[0]
-        if count > MAX_TRIANGLES:
+        if count > max_triangles:
             raise ValueError(triangle_limit)
         dtype = np.dtype([('normal', '<f4', (3,)), ('vertices', '<f4', (3,3)), ('attribute', '<u2')])
         triangles = np.frombuffer(data, dtype=dtype, count=count, offset=84)['vertices'].astype(float)
@@ -411,11 +452,11 @@ def read_stl(data: bytes, unit: str = 'mm') -> TriangleMesh:
             content = data.decode('ascii')
             matches = re.finditer(r'\bvertex\s+(\S+)\s+(\S+)\s+(\S+)', content)
             # Bound conversion without retaining millions of Python strings.
-            values = np.fromiter((float(v) for match in islice(matches,MAX_TRIANGLES*3+1)
+            values = np.fromiter((float(v) for match in islice(matches,max_triangles*3+1)
                                   for v in match.groups()),dtype=float)
         except (UnicodeDecodeError, ValueError) as error:
             raise ValueError('This file could not be read as an ASCII or binary STL.') from error
-        if values.size > MAX_TRIANGLES*9:
+        if values.size > max_triangles*9:
             raise ValueError(triangle_limit)
         if not values.size or values.size % 9:
             raise ValueError('This file could not be read as an ASCII or binary STL.')
@@ -442,23 +483,24 @@ def read_stl(data: bytes, unit: str = 'mm') -> TriangleMesh:
         vertices, faces = vertices[used], inverse.reshape(-1,3)
     source_center = (vertices.min(axis=0) + vertices.max(axis=0))/2
     vertices -= source_center
-    return TriangleMesh(vertices, faces, source_center)
+    return TriangleMesh(vertices, faces, source_center, None if valid.all() else valid)
 
 
-def voxelize(mesh: TriangleMesh, pitch: float) -> tuple[np.ndarray, np.ndarray]:
+def voxelize(mesh: TriangleMesh, pitch: float, *, grid=None) -> tuple[np.ndarray, np.ndarray]:
     if not np.isfinite(pitch) or pitch <= 0:
         raise ValueError('Mesh cell size must be finite and positive.')
     mesh_limit = 'Resolving this part exceeds the quick mesh limit. Use a coarser mesh or a simpler part.'
     # Rectangular cells preserve exact overall dimensions, including thickness.
-    origin = mesh.bounds[0]
+    grid = mesh if grid is None else grid
+    origin = grid.bounds[0]
     with np.errstate(over='ignore', invalid='ignore'):
-        dimensions = np.maximum(1, np.ceil(mesh.extents/pitch))
+        dimensions = np.maximum(1, np.ceil(grid.extents/pitch))
     if (not np.isfinite(dimensions).all() or np.any(dimensions > MAX_VOXEL_CELLS)
             or np.prod(dimensions) > MAX_VOXEL_CELLS
             or dimensions[1]*dimensions[2] > MAX_VOXEL_RAYS):
         raise ValueError(mesh_limit)
     shape = dimensions.astype(int)
-    cell_size = mesh.extents / shape
+    cell_size = grid.extents / shape
     # Perturb only classification rays, never node positions or beam thickness.
     # An asymmetric sub-micron offset avoids exact edges on symmetric exports.
     offset = np.array([.19317,.21731])*1e-6

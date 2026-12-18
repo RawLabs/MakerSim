@@ -18,3 +18,7 @@ frontend/playwright-report/
 deploy/cloudflared-config.yml
 deploy/.wrangler/
 /.wrangler/
+frontend/dist-browser/
+frontend/dist-browser.zip
+frontend/makersim-multipart.zip
+frontend/makersim-usage.zip

@@ -45,27 +45,58 @@ class VolumeMesh:
     cell_size: np.ndarray
     boundary_areas: np.ndarray
     boundary_cells: np.ndarray
+    bonded_volume: float | None = None
+
+
+def _bonded_grid(mesh, parts, pitch):
+    """Union independently sampled solids and tie seams up to one empty cell."""
+    if np.prod(np.ceil(mesh.extents/pitch)) * len(parts) > 8_000_000:
+        raise SimulationError("Too many pieces for this mesh. Exclude pieces or lower simulation detail.")
+    owners = None
+    for index, part in enumerate(parts, 1):
+        occupied, origin = voxelize(part, pitch, grid=mesh)
+        if not occupied.any():
+            raise SimulationError("A piece is too small for this mesh. Try finer detail or exclude it.")
+        if owners is None:
+            owners = np.zeros(occupied.shape, dtype=np.uint8)
+        owners[occupied] = index
+    # Read only the original labels so bridges cannot chain across larger
+    # gaps or close slots between two surfaces of the same part.
+    union = owners != 0
+    for axis in range(3):
+        rows = np.moveaxis(owners, axis, 0)
+        left, right = rows[:-2], rows[2:]
+        np.moveaxis(union, axis, 0)[1:-1] |= (left != 0) & (right != 0) & (left != right)
+    return union, origin
 
 
 def create_volume(mesh: TriangleMesh, resolution: int = 28, *, max_cells: int | None = None,
-                  strict_pitch: bool = False) -> VolumeMesh:
+                  strict_pitch: bool = False, bond_pieces: bool = False) -> VolumeMesh:
     budget = MAX_CELLS if max_cells is None else max_cells
     if type(resolution) is not int or not 8 <= resolution <= 100:
         raise SimulationError("Mesh resolution must be an integer between 8 and 100.")
     if type(budget) is not int or not 4 <= budget <= 20000:
         raise SimulationError("Mesh cell budget must be an integer between 4 and 20000.")
-    if not mesh.is_watertight:
-        raise SimulationError("This STL has an open surface. Repair it before simulating.")
-    if not mesh.has_consistent_winding:
-        raise SimulationError("This STL has inconsistent triangle directions. Repair its normals in your slicer and export again before simulating.")
     try:
-        mesh.validate_single_solid()
+        parts = mesh.pieces()[1] if bond_pieces else [mesh]
+        for part in parts:
+            if not part.is_watertight:
+                raise SimulationError("This STL has an open surface. Repair it before simulating.")
+            if not part.has_consistent_winding:
+                raise SimulationError("This STL has inconsistent triangle directions. Repair its normals in your slicer and export again before simulating.")
+            if part.extents.min() <= 0:
+                raise SimulationError("Each included piece needs 3D thickness.")
+            part.validate_single_solid()
     except ValueError as error:
         raise SimulationError(str(error)) from error
+    bonded = len(parts) > 1
     pitch = float(mesh.extents.max()) / resolution
+
     def sample(pitch):
         try:
-            return voxelize(mesh, pitch)
+            if not bonded:
+                return voxelize(mesh, pitch)
+            return _bonded_grid(mesh, parts, pitch)
         except ValueError as error:
             raise SimulationError(str(error)) from error
     # Adaptive bounded meshing.
@@ -86,6 +117,8 @@ def create_volume(mesh: TriangleMesh, resolution: int = 28, *, max_cells: int | 
         _, components = ndimage.label(occupancy)
         if components == 1 and count >= 4:
             break
+        if bonded and components > 1:
+            raise SimulationError("The included pieces are too far apart to bond at this detail. Exclude loose pieces or use an assembled STL.")
         if attempt == 8:
             raise SimulationError("The quick mesh cannot resolve this part's thin walls or connections. Try a thicker version or a simpler part.")
         pitch /= 1.2
@@ -124,12 +157,13 @@ def create_volume(mesh: TriangleMesh, resolution: int = 28, *, max_cells: int | 
     surface = np.unique(boundary)
     # Connectivity alone misses thin appendages that vanish without splitting
     # the remaining part. Do not return fields for a remote, unresolved surface.
-    distance, _ = cKDTree(nodes[surface]).query(mesh.vertices)
+    distance, _ = cKDTree(nodes if bonded else nodes[surface]).query(mesh.vertices)
     if distance.max() > 1.8*pitch:
         raise SimulationError("The quick mesh misses part of this surface. Try finer detail or a thicker feature.")
     return VolumeMesh(nodes, cells, surface, components,
                       pitch, boundary, np.concatenate(normals), np.concatenate(triangles),
-                      cell_size, np.concatenate(areas), np.concatenate(owners))
+                      cell_size, np.concatenate(areas), np.concatenate(owners),
+                      sum(abs(part.volume) for part in parts) if bonded else None)
 
 
 def printed_elasticity(material: dict, settings: PrintSettings, mesh: TriangleMesh,
@@ -357,7 +391,9 @@ def solve(volume: VolumeMesh, mesh: TriangleMesh, material: dict, request: Simul
     counts = np.bincount(cells.ravel(), minlength=len(volume.nodes))
     nodal_stress = np.divide(sums, counts, out=np.zeros_like(sums), where=counts > 0)
     # Surface-node fields are interpolated onto the original STL client-side.
-    ids = volume.surface
+    # Bonded STL interfaces lie inside the combined mesh. Include the brick
+    # fields so the viewer can interpolate those surfaces in the volume.
+    ids = volume.surface if volume.bonded_volume is None else np.arange(len(volume.nodes))
     surface_index = np.empty(len(volume.nodes), dtype=int)
     surface_index[ids] = np.arange(len(ids))
     displacement = u.reshape(-1, 3)
@@ -379,12 +415,15 @@ def solve(volume: VolumeMesh, mesh: TriangleMesh, material: dict, request: Simul
     if material["physics"]["nu"] > .45:
         messages.append("Nearly incompressible material: this displacement formulation can still be artificially stiff.")
     voxel_volume = float(len(volume.cells)*np.prod(volume.cell_size))
-    relative_volume_error = (voxel_volume / abs(mesh.volume)) - 1
+    if volume.bonded_volume is not None:
+        messages.insert(0, "Bonded assembly: the pieces act as one print. Seams up to one empty mesh cell are joined. Fasteners are assumed at least as strong as the print. Slip, separation and fastener failure are not modeled.")
+    relative_volume_error = (voxel_volume / (volume.bonded_volume or abs(mesh.volume))) - 1
     if abs(relative_volume_error) > .2:
         messages.append("The quick mesh changes solid volume by more than 20%; refine before interpreting these values.")
     if mesh.extents.min() < 2*volume.pitch:
         messages.append("The part's smallest overall dimension spans fewer than two cells; thickness and bending are poorly resolved.")
     return {
+        **({"bonded_cells": cells.tolist()} if volume.bonded_volume is not None else {}),
         "positions": volume.nodes[ids].tolist(),
         "surface_triangles": surface_index[volume.boundary_triangles].tolist(),
         "surface_quads": surface_index[volume.boundary_faces].tolist(),
