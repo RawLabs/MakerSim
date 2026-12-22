@@ -12,6 +12,8 @@
   <img src="https://img.shields.io/badge/viewer-Three.js%20%2B%20Vite-0F172A" alt="Three.js and Vite viewer">
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-rawlabs-makersim-462cc50c/badge.svg)](https://www.tensorblock.co/mcp/servers/github-rawlabs-makersim-462cc50c)
+
 <p align="center">
   <a href="https://makersim.rawcastdigital.com/"><strong>Open MakerSim in your browser</strong></a> ·
   <a href="https://shftstate.rawcastdigital.com/#contact">Request a testing session</a>
